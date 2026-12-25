@@ -29,7 +29,7 @@
   h1{font-size:26px;letter-spacing:.2px}
   .tagline{color:var(--muted);font-size:13px;margin-top:2px}
   .unit-toggle{display:flex;background:var(--card);border:1px solid var(--border);border-radius:999px;padding:4px}
-  .unit-toggle button{border:0;background:transparent;color:var(--muted);font-weight:700;font-size:14px;
+  .unit-toggle button{min-height:40px;min-width:52px;border:0;background:transparent;color:var(--muted);font-weight:700;font-size:14px;
     padding:8px 16px;border-radius:999px;cursor:pointer;transition:.2s}
   .unit-toggle button.active{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#08111f}
   .unit-toggle button:focus-visible,.icon-btn:focus-visible,.chip:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -56,12 +56,13 @@
   .suggestions.open{display:block}
   .suggestion{width:100%;text-align:left;border:0;background:transparent;color:var(--text);cursor:pointer;
     padding:13px 16px;font-size:15px;display:flex;justify-content:space-between;gap:12px}
-  .suggestion small{color:var(--muted);white-space:nowrap}
+  .suggestion span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .suggestion small{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:45%}
   .suggestion:hover,.suggestion.highlight{background:rgba(94,200,255,.14)}
 
   .chips{display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 18px;align-items:center}
   .chips .label{color:var(--muted);font-size:13px;margin-right:2px}
-  .chip{border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:999px;
+  .chip{min-height:40px;border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:999px;
     padding:7px 14px;font-size:13px;font-weight:600;cursor:pointer;transition:.2s}
   .chip:hover{background:var(--card2);border-color:rgba(94,200,255,.5)}
 
@@ -69,7 +70,7 @@
     border:1px solid rgba(255,122,144,.45);background:rgba(255,122,144,.12)}
   .banner.show{display:block}
   .banner.warn{border-color:rgba(255,184,107,.5);background:rgba(255,184,107,.12)}
-  .banner button{margin-left:10px;border:0;border-radius:999px;padding:6px 14px;font-weight:700;cursor:pointer;
+  .banner button{min-height:40px;margin-left:10px;border:0;border-radius:999px;padding:6px 14px;font-weight:700;cursor:pointer;
     background:var(--accent);color:#08111f}
 
   .card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);
@@ -220,7 +221,11 @@ const FORECAST_API = 'https://api.open-meteo.com/v1/forecast';
 const POPULAR = ['Delhi', 'Mumbai', 'Bengaluru', 'London', 'New York', 'Tokyo', 'Dubai'];
 const STORE = { unit: 'weatherApp.unit', recents: 'weatherApp.recents', cache: 'weatherApp.cache' };
 
-let unit = localStorage.getItem(STORE.unit) === 'F' ? 'F' : 'C';
+const storage = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* blocked/full */ } }
+};
+let unit = storage.get(STORE.unit) === 'F' ? 'F' : 'C';
 let current = null;          // { place, data, fetchedAt, stale }
 let suggestions = [];
 let highlightIndex = -1;
@@ -264,7 +269,7 @@ const wind = (kmh) => kmh == null || isNaN(kmh) ? '--' :
   (unit === 'F' ? Math.round(kmh * 0.621371) + ' mph' : Math.round(kmh) + ' km/h');
 function compass(deg) {
   if (deg == null || isNaN(deg)) return '';
-  return ['N','NE','E','SE','S','SW','W','NW'][Math.round(deg / 45) % 8];
+  return ['N','NE','E','SE','S','SW','W','NW'][Math.round((((deg % 360) + 360) % 360) / 45) % 8];
 }
 function uvLabel(uv) {
   if (uv == null || isNaN(uv)) return '—';
@@ -308,7 +313,9 @@ function hideBanner() { els.banner.className = 'banner'; els.banner.innerHTML = 
 
 function renderChips() {
   let recents = [];
-  try { recents = JSON.parse(localStorage.getItem(STORE.recents) || '[]'); } catch (e) { recents = []; }
+  try { recents = JSON.parse(storage.get(STORE.recents) || '[]'); } catch (e) { recents = []; }
+  if (!Array.isArray(recents)) recents = [];
+  recents = recents.filter((n) => typeof n === 'string' && n.trim());
   const names = [...new Set([...recents, ...POPULAR])].slice(0, 8);
   els.chips.innerHTML = '<span class="label">' + (recents.length ? 'Recent & popular:' : 'Popular:') + '</span>' +
     names.map((n) => '<button type="button" class="chip" data-city="' + esc(n) + '">' + esc(n) + '</button>').join('');
@@ -322,9 +329,10 @@ function renderChips() {
 }
 function rememberCity(name) {
   let recents = [];
-  try { recents = JSON.parse(localStorage.getItem(STORE.recents) || '[]'); } catch (e) { recents = []; }
-  recents = [name, ...recents.filter((n) => n.toLowerCase() !== name.toLowerCase())].slice(0, 4);
-  try { localStorage.setItem(STORE.recents, JSON.stringify(recents)); } catch (e) { /* storage full/blocked */ }
+  try { recents = JSON.parse(storage.get(STORE.recents) || '[]'); } catch (e) { recents = []; }
+  if (!Array.isArray(recents)) recents = [];
+  recents = [name, ...recents.filter((n) => typeof n === 'string' && n.toLowerCase() !== name.toLowerCase())].slice(0, 4);
+  storage.set(STORE.recents, JSON.stringify(recents));
   renderChips();
 }
 
@@ -350,7 +358,7 @@ async function geocode(name, count) {
   const url = GEO_API + '?name=' + encodeURIComponent(name) +
     '&count=' + (count || 6) + '&language=en&format=json';
   const data = await fetchJSON(url);
-  return (data && data.results) || [];
+  return ((data && data.results) || []).filter((r) => r && isFinite(r.latitude) && isFinite(r.longitude) && r.name);
 }
 function placeFromResult(r) {
   return {
@@ -398,9 +406,9 @@ async function loadForecast(place, seq) {
   try {
     const data = await fetchJSON(FORECAST_API + '?' + params.toString());
     if (seq !== requestSeq) return;
-    if (!data || !data.current || !data.daily) throw new Error('Unexpected response');
+    if (!isValidForecast(data)) throw new Error('Unexpected response');
     current = { place, data, fetchedAt: Date.now(), stale: false };
-    try { localStorage.setItem(STORE.cache, JSON.stringify(current)); } catch (e) { /* ignore */ }
+    storage.set(STORE.cache, JSON.stringify(current));
     rememberCity(place.name);
     setLoading(false);
     render();
@@ -413,6 +421,15 @@ async function loadForecast(place, seq) {
   }
 }
 
+function isValidForecast(data) {
+  return !!(data && data.current && typeof data.current.time === 'string' &&
+    isFinite(data.current.temperature_2m) &&
+    data.hourly && Array.isArray(data.hourly.time) && Array.isArray(data.hourly.temperature_2m) &&
+    Array.isArray(data.hourly.weather_code) && data.hourly.time.length > 0 &&
+    data.daily && Array.isArray(data.daily.time) && data.daily.time.length >= 5 &&
+    Array.isArray(data.daily.temperature_2m_max) && Array.isArray(data.daily.temperature_2m_min) &&
+    Array.isArray(data.daily.weather_code));
+}
 function restoreView() {
   if (current) { render(); }
   else { els.result.classList.add('hidden'); els.empty.classList.remove('hidden'); }
@@ -442,17 +459,17 @@ function render() {
     (data.timezone ? ' · ' + data.timezone.replace(/_/g, ' ') : '');
 
   const stats = [
-    ['💧 Humidity', Math.round(cur.relative_humidity_2m) + '%',
-      cur.relative_humidity_2m >= 70 ? 'Humid air' : cur.relative_humidity_2m >= 40 ? 'Comfortable' : 'Dry air'],
+    ['💧 Humidity', cur.relative_humidity_2m == null ? '--' : Math.round(cur.relative_humidity_2m) + '%',
+      cur.relative_humidity_2m == null ? 'Not reported' : cur.relative_humidity_2m >= 70 ? 'Humid air' : cur.relative_humidity_2m >= 40 ? 'Comfortable' : 'Dry air'],
     ['💨 Wind', wind(cur.wind_speed_10m),
       compass(cur.wind_direction_10m) + (cur.wind_gusts_10m ? ' · gusts ' + wind(cur.wind_gusts_10m) : '')],
     ['🌡️ Feels like', temp(cur.apparent_temperature), 'Actual ' + temp(cur.temperature_2m)],
-    ['🌧️ Precipitation', (cur.precipitation || 0) + ' mm',
-      'Rain chance today ' + (daily.precipitation_probability_max[0] ?? '—') + '%'],
-    ['🧭 Pressure', Math.round(cur.pressure_msl) + ' hPa', 'Sea-level pressure'],
-    ['☀️ UV index (max)', (daily.uv_index_max[0] ?? '—') + '', uvLabel(daily.uv_index_max[0])],
-    ['🌅 Sunrise', fmtTime(daily.sunrise[0]), 'Local time'],
-    ['🌇 Sunset', fmtTime(daily.sunset[0]), 'Local time']
+    ['🌧️ Precipitation', (cur.precipitation == null ? '--' : cur.precipitation + ' mm'),
+      'Rain chance today ' + ((daily.precipitation_probability_max || [])[0] ?? '—') + '%'],
+    ['🧭 Pressure', cur.pressure_msl == null ? '--' : Math.round(cur.pressure_msl) + ' hPa', 'Sea-level pressure'],
+    ['☀️ UV index (max)', ((daily.uv_index_max || [])[0] ?? '—') + '', uvLabel((daily.uv_index_max || [])[0])],
+    ['🌅 Sunrise', fmtTime((daily.sunrise || [])[0]), 'Local time'],
+    ['🌇 Sunset', fmtTime((daily.sunset || [])[0]), 'Local time']
   ];
   $('stats').innerHTML = stats.map(([k, v, s]) =>
     '<div class="stat"><div class="k">' + esc(k) + '</div><div class="v">' + esc(v) +
@@ -467,7 +484,7 @@ function render() {
     const idx = start + i;
     const hour = Number(t.slice(11, 13));
     const c = describe(hourly.weather_code[idx], hour >= 6 && hour < 19 ? 1 : 0);
-    const rain = hourly.precipitation_probability[idx];
+    const rain = (hourly.precipitation_probability || [])[idx];
     return '<div class="hour' + (i === 0 ? ' now' : '') + '">' +
       '<div class="t">' + (i === 0 ? 'Now' : fmtTime(t)) + '</div>' +
       '<div class="i">' + c.icon + '</div>' +
@@ -492,8 +509,8 @@ function render() {
       '<div class="cond">' + esc(c.label) + '</div>' +
       '<div class="temps">' + tempShort(maxs[i]) + ' <span>/ ' + tempShort(mins[i]) + '</span></div>' +
       '<div class="tempbar"><i style="left:' + left + '%;width:' + width + '%"></i></div>' +
-      '<div class="meta">💧 <b>' + (daily.precipitation_probability_max[i] ?? '—') + '%</b> rain<br>' +
-      '💨 ' + wind(daily.wind_speed_10m_max[i]) + '</div></div>';
+      '<div class="meta">💧 <b>' + ((daily.precipitation_probability_max || [])[i] ?? '—') + '%</b> rain<br>' +
+      '💨 ' + wind((daily.wind_speed_10m_max || [])[i]) + '</div></div>';
   }).join('');
 
   document.title = tempShort(cur.temperature_2m) + ' ' + cond.label + ' in ' + place.name + ' — Weather App';
@@ -599,7 +616,7 @@ els.geoBtn.addEventListener('click', () => {
 /* ---------- Unit toggle ---------- */
 function setUnit(next) {
   unit = next;
-  try { localStorage.setItem(STORE.unit, unit); } catch (e) { /* ignore */ }
+  storage.set(STORE.unit, unit);
   els.unitC.classList.toggle('active', unit === 'C');
   els.unitF.classList.toggle('active', unit === 'F');
   if (current) render();
@@ -620,8 +637,9 @@ window.addEventListener('online', () => {
   setUnit(unit);
   renderChips();
   let cached = null;
-  try { cached = JSON.parse(localStorage.getItem(STORE.cache) || 'null'); } catch (e) { cached = null; }
-  if (cached && cached.place && cached.data) {
+  try { cached = JSON.parse(storage.get(STORE.cache) || 'null'); } catch (e) { cached = null; }
+  if (cached && cached.place && isFinite(cached.place.latitude) && isFinite(cached.place.longitude) &&
+      cached.place.name && isValidForecast(cached.data)) {
     current = { ...cached, stale: true };
     els.input.value = cached.place.name === 'My location' ? '' : cached.place.name;
     render();
