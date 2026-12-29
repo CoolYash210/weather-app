@@ -284,10 +284,18 @@ function fmtTime(iso) {
   const d = new Date(iso);
   return isNaN(d) ? '' : d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
-function fmtDay(iso, index) {
+function fmtDay(iso, index, todayIso) {
   const d = new Date(iso + 'T12:00:00');
-  if (index === 0) return 'Today';
-  if (index === 1) return 'Tomorrow';
+  if (todayIso) {
+    if (iso === todayIso) return 'Today';
+    const t = new Date(todayIso + 'T12:00:00'); t.setDate(t.getDate() + 1);
+    const tomorrow = t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') +
+      '-' + String(t.getDate()).padStart(2, '0');
+    if (iso === tomorrow) return 'Tomorrow';
+  } else {
+    if (index === 0) return 'Today';
+    if (index === 1) return 'Tomorrow';
+  }
   return d.toLocaleDateString([], { weekday: 'short' });
 }
 
@@ -392,10 +400,11 @@ async function searchCity(name) {
   }
 }
 
-async function loadForecast(place, seq) {
+async function loadForecast(place, seq, silent) {
   seq = seq || ++requestSeq;
   hideBanner();
-  setLoading(true, 'Fetching weather for ' + place.name + '…');
+  // Silent refresh keeps the saved forecast on screen instead of a spinner.
+  if (!silent) setLoading(true, 'Fetching weather for ' + place.name + '…');
   const params = new URLSearchParams({
     latitude: place.latitude, longitude: place.longitude,
     current: 'temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m',
@@ -503,7 +512,7 @@ function render() {
     const width = Math.max(((maxs[i] - mins[i]) / span * 100), 6).toFixed(1);
     const d = new Date(date + 'T12:00:00');
     return '<div class="day">' +
-      '<div class="d">' + fmtDay(date, i) + '</div>' +
+      '<div class="d">' + fmtDay(date, i, cur.time.slice(0, 10)) + '</div>' +
       '<div class="date">' + d.toLocaleDateString([], { day: 'numeric', month: 'short' }) + '</div>' +
       '<div class="i">' + c.icon + '</div>' +
       '<div class="cond">' + esc(c.label) + '</div>' +
@@ -629,7 +638,7 @@ window.addEventListener('offline', () =>
   showBanner('You are offline. ' + (current ? 'Showing your last saved forecast.' : 'Reconnect to load weather.'), true));
 window.addEventListener('online', () => {
   hideBanner();
-  if (current && current.stale) loadForecast(current.place);
+  if (current && current.stale) loadForecast(current.place, null, true);
 });
 
 /* ---------- Start: cached forecast first, then refresh ---------- */
@@ -643,7 +652,7 @@ window.addEventListener('online', () => {
     current = { ...cached, stale: true };
     els.input.value = cached.place.name === 'My location' ? '' : cached.place.name;
     render();
-    if (navigator.onLine) loadForecast(cached.place); // refresh silently in place
+    if (navigator.onLine) loadForecast(cached.place, null, true); // refresh silently in place
   } else if (navigator.onLine) {
     searchCity('Delhi'); // friendly default so the app is alive on first open
   } else {
