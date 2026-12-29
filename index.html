@@ -187,6 +187,7 @@
         <p class="condition" id="condition">—</p>
         <p class="feels" id="feels">—</p>
         <p class="updated" id="updated"></p>
+        <button class="chip" id="refreshBtn" type="button" style="margin-top:10px">🔄 Refresh weather</button>
       </div>
       <div class="hero-icon" id="heroIcon" aria-hidden="true">🌤️</div>
     </section>
@@ -286,6 +287,7 @@ function fmtTime(iso) {
 }
 function fmtDay(iso, index, todayIso) {
   const d = new Date(iso + 'T12:00:00');
+  if (isNaN(d)) return 'Day ' + (index + 1);
   if (todayIso) {
     if (iso === todayIso) return 'Today';
     const t = new Date(todayIso + 'T12:00:00'); t.setDate(t.getDate() + 1);
@@ -366,7 +368,7 @@ async function geocode(name, count) {
   const url = GEO_API + '?name=' + encodeURIComponent(name) +
     '&count=' + (count || 6) + '&language=en&format=json';
   const data = await fetchJSON(url);
-  return ((data && data.results) || []).filter((r) => r && isFinite(r.latitude) && isFinite(r.longitude) && r.name);
+  return ((data && data.results) || []).filter((r) => r && isFinite(r.latitude) && Math.abs(r.latitude) <= 90 && isFinite(r.longitude) && Math.abs(r.longitude) <= 180 && r.name);
 }
 function placeFromResult(r) {
   return {
@@ -437,7 +439,11 @@ function isValidForecast(data) {
     Array.isArray(data.hourly.weather_code) && data.hourly.time.length > 0 &&
     data.daily && Array.isArray(data.daily.time) && data.daily.time.length >= 5 &&
     Array.isArray(data.daily.temperature_2m_max) && Array.isArray(data.daily.temperature_2m_min) &&
-    Array.isArray(data.daily.weather_code));
+    Array.isArray(data.daily.weather_code) &&
+    data.daily.temperature_2m_max.slice(0, 5).every((v) => v == null || isFinite(v)) &&
+    data.daily.temperature_2m_min.slice(0, 5).every((v) => v == null || isFinite(v)) &&
+    data.hourly.temperature_2m.every((v) => v == null || isFinite(v)) &&
+    data.daily.time.slice(0, 5).every((v) => typeof v === 'string' && !isNaN(new Date(v + 'T12:00:00').getTime())));
 }
 function restoreView() {
   if (current) { render(); }
@@ -462,7 +468,7 @@ function render() {
   const hi = daily.temperature_2m_max[0], lo = daily.temperature_2m_min[0];
   $('feels').textContent = 'Feels like ' + temp(cur.apparent_temperature) +
     '  ·  H ' + tempShort(hi) + '  /  L ' + tempShort(lo);
-  const when = new Date(current.fetchedAt);
+  const when = new Date(isFinite(current.fetchedAt) && current.fetchedAt > 0 ? current.fetchedAt : Date.now());
   $('updated').textContent = (current.stale ? '⚠️ Saved forecast from ' : 'Updated ') +
     when.toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) +
     (data.timezone ? ' · ' + data.timezone.replace(/_/g, ' ') : '');
@@ -498,22 +504,25 @@ function render() {
       '<div class="t">' + (i === 0 ? 'Now' : fmtTime(t)) + '</div>' +
       '<div class="i">' + c.icon + '</div>' +
       '<div class="temp">' + tempShort(hourly.temperature_2m[idx]) + '</div>' +
-      '<div class="rain">' + (rain != null && rain > 0 ? '💧 ' + rain + '%' : '') + '</div></div>';
+      '<div class="rain">' + (rain != null && rain > 0 ? '💧 ' + Math.max(0, Math.min(100, Math.round(rain))) + '%' : '') + '</div></div>';
   }).join('');
 
   /* 5-day forecast with a temperature range bar scaled across the week */
   const mins = daily.temperature_2m_min.slice(0, 5);
   const maxs = daily.temperature_2m_max.slice(0, 5);
-  const weekLo = Math.min(...mins), weekHi = Math.max(...maxs);
+  const finiteTemps = [...mins, ...maxs].filter((v) => isFinite(v));
+  const weekLo = finiteTemps.length ? Math.min(...finiteTemps) : 0;
+  const weekHi = finiteTemps.length ? Math.max(...finiteTemps) : 1;
   const span = Math.max(weekHi - weekLo, 1);
   $('days').innerHTML = daily.time.slice(0, 5).map((date, i) => {
     const c = describe(daily.weather_code[i], 1);
-    const left = ((mins[i] - weekLo) / span * 100).toFixed(1);
-    const width = Math.max(((maxs[i] - mins[i]) / span * 100), 6).toFixed(1);
+    const lo = isFinite(mins[i]) ? mins[i] : weekLo, hi2 = isFinite(maxs[i]) ? maxs[i] : weekHi;
+    const left = Math.max(0, Math.min(94, (lo - weekLo) / span * 100)).toFixed(1);
+    const width = Math.max(6, Math.min(100 - left, (hi2 - lo) / span * 100)).toFixed(1);
     const d = new Date(date + 'T12:00:00');
     return '<div class="day">' +
       '<div class="d">' + fmtDay(date, i, cur.time.slice(0, 10)) + '</div>' +
-      '<div class="date">' + d.toLocaleDateString([], { day: 'numeric', month: 'short' }) + '</div>' +
+      '<div class="date">' + (isNaN(d) ? '' : d.toLocaleDateString([], { day: 'numeric', month: 'short' })) + '</div>' +
       '<div class="i">' + c.icon + '</div>' +
       '<div class="cond">' + esc(c.label) + '</div>' +
       '<div class="temps">' + tempShort(maxs[i]) + ' <span>/ ' + tempShort(mins[i]) + '</span></div>' +
@@ -630,6 +639,7 @@ function setUnit(next) {
   els.unitF.classList.toggle('active', unit === 'F');
   if (current) render();
 }
+$('refreshBtn').addEventListener('click', () => { if (current && current.place) loadForecast(current.place); });
 els.unitC.addEventListener('click', () => setUnit('C'));
 els.unitF.addEventListener('click', () => setUnit('F'));
 
@@ -647,9 +657,11 @@ window.addEventListener('online', () => {
   renderChips();
   let cached = null;
   try { cached = JSON.parse(storage.get(STORE.cache) || 'null'); } catch (e) { cached = null; }
-  if (cached && cached.place && isFinite(cached.place.latitude) && isFinite(cached.place.longitude) &&
+  if (cached && cached.place && isFinite(cached.place.latitude) && Math.abs(cached.place.latitude) <= 90 &&
+      isFinite(cached.place.longitude) && Math.abs(cached.place.longitude) <= 180 &&
       cached.place.name && isValidForecast(cached.data)) {
-    current = { ...cached, stale: true };
+    current = { ...cached, stale: true,
+      fetchedAt: (isFinite(cached.fetchedAt) && cached.fetchedAt > 0 && cached.fetchedAt <= Date.now() + 86400000) ? cached.fetchedAt : Date.now() };
     els.input.value = cached.place.name === 'My location' ? '' : cached.place.name;
     render();
     if (navigator.onLine) loadForecast(cached.place, null, true); // refresh silently in place
